@@ -43,7 +43,7 @@ user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HMODULE, w
 user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
 user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
 user32.CallNextHookEx.restype = LRESULT
-user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wintypes.WPARAM, ctypes.c_void_p]
 kernel32.GetCurrentThreadId.restype = wintypes.DWORD
 
 
@@ -84,14 +84,24 @@ class KeyboardListener(QObject):
         self._hook = None
 
     def _hook_proc(self, ncode, wparam, lparam):
-        if ncode == 0:
-            vk = lparam.contents.vkCode
-            if vk in self._vk_set:
-                if wparam in (WM_KEYDOWN, WM_SYSKEYDOWN):
-                    if vk not in self._down:  # 忽略按住不放产生的自动重复
-                        self._down.add(vk)
-                        self.keyPressed.emit(vk)
-                elif wparam in (WM_KEYUP, WM_SYSKEYUP):
-                    self._down.discard(vk)
-                    self.keyReleased.emit(vk)
-        return user32.CallNextHookEx(None, ncode, wparam, lparam)
+        # 关键约束: 每个按键事件都必须调用 CallNextHookEx 把消息继续传下去，
+        # 且回调内绝不能让异常逃逸，否则全系统键盘输入会被卡住
+        try:
+            if ncode == 0:
+                vk = lparam.contents.vkCode
+                if vk in self._vk_set:
+                    if wparam in (WM_KEYDOWN, WM_SYSKEYDOWN):
+                        if vk not in self._down:  # 忽略按住不放产生的自动重复
+                            self._down.add(vk)
+                            self.keyPressed.emit(vk)
+                    elif wparam in (WM_KEYUP, WM_SYSKEYUP):
+                        self._down.discard(vk)
+                        self.keyReleased.emit(vk)
+        except Exception:
+            pass
+        try:
+            return user32.CallNextHookEx(
+                None, ncode, wparam, ctypes.cast(lparam, ctypes.c_void_p)
+            )
+        except Exception:
+            return 0
