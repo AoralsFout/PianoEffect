@@ -40,6 +40,12 @@ def make_icon():
 
 
 def main():
+    # pythonw (无控制台) 下 stdout/stderr 为 None，print 会崩溃
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
     here = os.path.dirname(os.path.abspath(__file__))
     parser = argparse.ArgumentParser(description="钢琴特效: 按键触发的透明特效覆盖层")
     parser.add_argument("-c", "--config", default=os.path.join(here, "config.json"),

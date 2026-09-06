@@ -27,6 +27,8 @@ python main.py                      # 使用同目录下的 config.json
 python main.py -c 其他配置.json      # 指定配置文件
 ```
 
+也可以直接**双击 `启动钢琴特效.bat`**（无控制台窗口启动，退出用托盘图标右键 → 退出）。
+
 修改 `config.json` 后重启程序生效。
 
 ## 演示脚本
@@ -118,6 +120,7 @@ python scripts/demo_press.py --keys a s d f --hold 1.5 --gap 0.4
 PianoEffect/
 ├── main.py                 # 入口：加载配置、创建窗口/托盘/键盘监听
 ├── config.json             # 配置文件（监听按键、顺序、颜色、特效参数）
+├── 启动钢琴特效.bat         # 双击启动（无控制台窗口）
 ├── requirements.txt        # 依赖 (PySide6)
 ├── piano_effect/
 │   ├── config.py           # 配置加载与校验（缺文件时自动生成默认配置）
