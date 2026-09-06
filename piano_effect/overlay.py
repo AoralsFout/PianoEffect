@@ -11,7 +11,7 @@ import math
 import random
 import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QFileSystemWatcher, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -25,7 +25,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
-from .config import Config
+from .config import Config, ConfigError, load_config
 
 # ---- Windows API: 鼠标穿透与置顶 ----
 _GWL_EXSTYLE = -20
@@ -39,26 +39,32 @@ _SWP_FLAGS = 0x0001 | 0x0002 | 0x0010  # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVAT
 _user32 = ctypes.windll.user32
 
 
-def _apply_click_through(hwnd):
-    """给窗口加上鼠标穿透 / 不抢焦点 / 工具窗口扩展样式。"""
+def _get_ex_style(hwnd):
+    if hasattr(_user32, "GetWindowLongPtrW"):
+        _user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+        _user32.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        return _user32.GetWindowLongPtrW(hwnd, _GWL_EXSTYLE)
+    _user32.GetWindowLongW.restype = ctypes.c_long
+    return _user32.GetWindowLongW(hwnd, _GWL_EXSTYLE)
+
+
+def _set_ex_style(hwnd, style):
     if hasattr(_user32, "SetWindowLongPtrW"):
         _user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
         _user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
-        _user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
-        _user32.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
-        style = _user32.GetWindowLongPtrW(hwnd, _GWL_EXSTYLE)
-        _user32.SetWindowLongPtrW(
-            hwnd, _GWL_EXSTYLE,
-            style | _WS_EX_LAYERED | _WS_EX_TRANSPARENT | _WS_EX_NOACTIVATE | _WS_EX_TOOLWINDOW,
-        )
+        _user32.SetWindowLongPtrW(hwnd, _GWL_EXSTYLE, style)
     else:  # 32 位 Python 回退
-        _user32.GetWindowLongW.restype = ctypes.c_long
         _user32.SetWindowLongW.restype = ctypes.c_long
-        style = _user32.GetWindowLongW(hwnd, _GWL_EXSTYLE)
-        _user32.SetWindowLongW(
-            hwnd, _GWL_EXSTYLE,
-            style | _WS_EX_LAYERED | _WS_EX_TRANSPARENT | _WS_EX_NOACTIVATE | _WS_EX_TOOLWINDOW,
-        )
+        _user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, style)
+
+
+def apply_overlay_window_style(hwnd):
+    """初始样式: 鼠标穿透 / 不抢焦点 / 工具窗口 / 置顶。"""
+    _set_ex_style(
+        hwnd,
+        _get_ex_style(hwnd)
+        | _WS_EX_LAYERED | _WS_EX_TRANSPARENT | _WS_EX_NOACTIVATE | _WS_EX_TOOLWINDOW,
+    )
     _user32.SetWindowPos(hwnd, _HWND_TOPMOST, 0, 0, 0, 0, _SWP_FLAGS)
     try:  # 关闭 Win11 对无框窗口的自动圆角，失败也不影响
         pref = ctypes.c_int(1)  # DWMWCP_DONOTROUND
@@ -67,6 +73,16 @@ def _apply_click_through(hwnd):
         )
     except Exception:
         pass
+
+
+def set_mouse_transparent(hwnd, transparent):
+    """切换鼠标穿透。拖动模式需要接收鼠标，临时关闭穿透。"""
+    style = _get_ex_style(hwnd)
+    if transparent:
+        style |= _WS_EX_TRANSPARENT
+    else:
+        style &= ~_WS_EX_TRANSPARENT
+    _set_ex_style(hwnd, style)
 
 
 class _KeyState:
@@ -85,6 +101,7 @@ class _KeyState:
 
 class PianoOverlay(QWidget):
     FRAME_INTERVAL_MS = 16  # 约 60fps
+    listeningKeysChanged = Signal(list)  # 热重载后需要监听的虚拟键码集合
 
     def __init__(self, cfg):
         super().__init__(
@@ -98,16 +115,9 @@ class PianoOverlay(QWidget):
 
         self.resize(cfg.window_width, cfg.window_height)
         self._move_to_position()
-        self._bottom = self.height() - (
-            cfg.key_hint_height if cfg.show_key_hints and cfg.key_hint_height >= 4 else 0
-        )
+        self._update_bottom()
 
-        self._states = []
-        for i, kd in enumerate(cfg.keys):
-            color = QColor(kd.color)
-            if not color.isValid():
-                raise ValueError(f"按键 {kd.name!r} 的颜色 {kd.color!r} 无法识别")
-            self._states.append(_KeyState(i, color, kd.label))
+        self._states = self._build_states(cfg)
         self._vk_index = {kd.vk: i for i, kd in enumerate(cfg.keys)}
 
         self._sparks = []
@@ -117,6 +127,22 @@ class PianoOverlay(QWidget):
         self._label_font.setBold(True)
         self._last_t = time.perf_counter()
         self._was_active = False
+
+        # 拖动模式: 按住 drag_key 时窗口临时恢复接收鼠标的能力
+        self._drag_vk = cfg.drag_vk
+        self._drag_mode = False
+        self._drag_offset = None
+        self._hwnd = None
+
+        # 配置热重载
+        self._config_path = cfg.source_path
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.addPath(self._config_path)
+        self._watcher.fileChanged.connect(self._on_config_changed)
+        self._reload_timer = QTimer(self)
+        self._reload_timer.setSingleShot(True)
+        self._reload_timer.setInterval(250)  # 防抖: 编辑器保存会触发多次变更
+        self._reload_timer.timeout.connect(self._reload_config)
 
         self._timer = QTimer(self)
         self._timer.setInterval(self.FRAME_INTERVAL_MS)
@@ -153,9 +179,34 @@ class PianoOverlay(QWidget):
     def _slot_center_x(self, index):
         return self._slot_x(index) + self.cfg.key_width / 2.0
 
+    def _update_bottom(self):
+        self._bottom = self.height() - (
+            self.cfg.key_hint_height
+            if self.cfg.show_key_hints and self.cfg.key_hint_height >= 4
+            else 0
+        )
+
+    def _build_states(self, cfg, old_held=None):
+        """根据配置重建按键状态; old_held 在热重载时保留正在按住的键。"""
+        now = time.perf_counter()
+        states = []
+        for i, kd in enumerate(cfg.keys):
+            color = QColor(kd.color)
+            if not color.isValid():
+                raise ValueError(f"按键 {kd.name!r} 的颜色 {kd.color!r} 无法识别")
+            st = _KeyState(i, color, kd.label)
+            if old_held and old_held.get(kd.vk, False):
+                st.held = True
+                st.press_t = now
+            states.append(st)
+        return states
+
     # ---- 按键事件 (由 listener 的信号驱动) ----
 
     def on_key_press(self, vk):
+        if vk == self._drag_vk:
+            self.set_drag_mode(True)
+            return
         i = self._vk_index.get(vk)
         if i is None:
             return
@@ -166,6 +217,9 @@ class PianoOverlay(QWidget):
             st.release_t = None
 
     def on_key_release(self, vk):
+        if vk == self._drag_vk:
+            self.set_drag_mode(False)
+            return
         i = self._vk_index.get(vk)
         if i is None:
             return
@@ -180,12 +234,93 @@ class PianoOverlay(QWidget):
                 {"slot": st.index, "head0": head0, "release_t": now, "hold_t": hold_t}
             )
 
+    # ---- 拖动模式 ----
+
+    def set_drag_mode(self, enabled):
+        if enabled == self._drag_mode:
+            return
+        self._drag_mode = enabled
+        self._drag_offset = None
+        # 临时恢复窗口接收鼠标的能力 (OS 层 + Qt 层)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, not enabled)
+        if self._hwnd is not None:
+            set_mouse_transparent(self._hwnd, not enabled)
+            print(f"[piano-effect] 拖动模式{'开启' if enabled else '关闭'}")
+        self.setCursor(Qt.OpenHandCursor if enabled else Qt.ArrowCursor)
+        self.update()
+
+    def mousePressEvent(self, event):
+        if self._drag_mode and event.button() == Qt.LeftButton:
+            self._drag_offset = event.globalPosition().toPoint() - self.pos()
+            self.setCursor(Qt.ClosedHandCursor)
+            event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._drag_mode and self._drag_offset is not None:
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if self._drag_offset is not None:
+            self._drag_offset = None
+            self.setCursor(Qt.OpenHandCursor)
+            pos = self.pos()
+            print(f"[piano-effect] 窗口已移动到 ({pos.x()}, {pos.y()})，"
+                  f'如需固定可写入配置 position: {{"x": {pos.x()}, "y": {pos.y()}}}')
+            event.accept()
+
+    # ---- 配置热重载 ----
+
+    def _on_config_changed(self, path):
+        if path not in self._watcher.files():  # 编辑器常用“替换文件”式保存，会移除监听
+            self._watcher.addPath(path)
+        self._reload_timer.start()  # 防抖
+
+    def _reload_config(self):
+        try:
+            new_cfg = load_config(self._config_path)
+            self.apply_config(new_cfg)
+        except (ConfigError, OSError, ValueError) as e:
+            print(f"[piano-effect] 配置重载失败，继续使用当前配置: {e}")
+            return
+        drag = f" | 拖动键 {new_cfg.drag_name}" if new_cfg.drag_vk else ""
+        print(f"[piano-effect] 配置已热重载: 按键 {' '.join(kd.name for kd in new_cfg.keys)}"
+              f" | 窗口 {new_cfg.window_width}x{new_cfg.window_height}{drag}")
+
+    def apply_config(self, new_cfg):
+        """应用新配置；全部校验通过后才提交，失败则保持旧配置不变。"""
+        old = self.cfg
+        old_held = {kd.vk: st.held for kd, st in zip(old.keys, self._states)}
+        states = self._build_states(new_cfg, old_held)  # 可能抛 ValueError
+
+        if self._drag_mode and new_cfg.drag_vk != self._drag_vk:
+            self.set_drag_mode(False)
+        self.cfg = new_cfg
+        self._drag_vk = new_cfg.drag_vk
+        self._states = states
+        self._vk_index = {kd.vk: i for i, kd in enumerate(new_cfg.keys)}
+        self._flying.clear()
+        self._sparks.clear()
+
+        size_changed = (self.width(), self.height()) != (
+            new_cfg.window_width, new_cfg.window_height
+        )
+        if size_changed or old.position != new_cfg.position or old.monitor != new_cfg.monitor:
+            self.resize(new_cfg.window_width, new_cfg.window_height)
+            self._update_bottom()
+            self._move_to_position()
+        self.update()
+        self.listeningKeysChanged.emit(
+            [kd.vk for kd in new_cfg.keys] + ([new_cfg.drag_vk] if new_cfg.drag_vk else [])
+        )
+
     # ---- 动画循环 ----
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._hwnd = int(self.winId())
         try:
-            _apply_click_through(int(self.winId()))
+            apply_overlay_window_style(self._hwnd)
             print("[piano-effect] 已启用鼠标穿透 (WS_EX_TRANSPARENT | LAYERED | NOACTIVATE)")
         except Exception as e:
             print(f"[piano-effect] 警告: 设置鼠标穿透失败: {e}")
@@ -265,12 +400,20 @@ class PianoOverlay(QWidget):
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = self.width(), self.height()
 
-        if cfg.background_opacity > 0:
-            p.setPen(Qt.NoPen)
-            bg = QColor(8, 10, 18)
-            bg.setAlphaF(cfg.background_opacity)
-            p.setBrush(bg)
+        # 始终铺一层极淡底色: 分层窗口按像素命中, alpha=0 的像素会点击穿透,
+        # 1/255 的 alpha 保证拖动模式下整个窗口范围都可命中 (肉眼不可见)
+        bg = QColor(8, 10, 18)
+        bg.setAlphaF(max(cfg.background_opacity, 1.0 / 255.0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(bg)
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1.0, h - 1.0), 12.0, 12.0)
+
+        if self._drag_mode:  # 拖动模式下轻微提亮背景 + 描边指示窗口范围
+            p.setBrush(QColor(255, 255, 255, 12))
             p.drawRoundedRect(QRectF(0.5, 0.5, w - 1.0, h - 1.0), 12.0, 12.0)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(self.cfg.drag_outline_color), 2.0))
+            p.drawRoundedRect(QRectF(1.0, 1.0, w - 2.0, h - 2.0), 12.0, 12.0)
 
         for st in self._states:
             self._paint_key(p, st, now)

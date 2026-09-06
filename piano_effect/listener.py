@@ -69,6 +69,11 @@ class KeyboardListener(QObject):
         if self._thread_id:
             user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
 
+    def update_keys(self, vk_codes):
+        """热重载: 更新监听的按键集合。"""
+        self._vk_set = frozenset(vk_codes)
+        self._down.intersection_update(self._vk_set)
+
     def _run(self):
         self._thread_id = kernel32.GetCurrentThreadId()
         self._hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, None, 0)

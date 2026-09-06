@@ -70,9 +70,13 @@ def main():
         return 1
     overlay.show()
 
-    listener = KeyboardListener([kd.vk for kd in cfg.keys])
+    watch_vks = [kd.vk for kd in cfg.keys]
+    if cfg.drag_vk:
+        watch_vks.append(cfg.drag_vk)
+    listener = KeyboardListener(watch_vks)
     listener.keyPressed.connect(overlay.on_key_press)
     listener.keyReleased.connect(overlay.on_key_release)
+    overlay.listeningKeysChanged.connect(listener.update_keys)  # 热重载时同步监听集合
     listener.start()
 
     tray = QSystemTrayIcon(make_icon())
@@ -93,7 +97,10 @@ def main():
 
     print(f"[piano-effect] 特效窗口 {cfg.window_width}x{cfg.window_height}，"
           f"监听按键: {' '.join(kd.name for kd in cfg.keys)}")
-    print("[piano-effect] 按键会正常传递给其他程序；应用无音效；托盘图标右键可退出")
+    if cfg.drag_vk:
+        print(f"[piano-effect] 按住 {cfg.drag_name} 显示窗口描边，在窗口内按住左键即可拖动位置")
+    print("[piano-effect] 修改 config.json 保存后自动热重载；按键会正常传递给其他程序；"
+          "应用无音效；托盘图标右键可退出")
     rc = app.exec()
     listener.stop()
     return rc

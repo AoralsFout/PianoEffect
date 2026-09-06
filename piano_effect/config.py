@@ -27,6 +27,8 @@ DEFAULT_CONFIG = {
     },
     "position": "bottom_center",
     "monitor": 0,
+    "drag_key": "F2",
+    "drag_outline_color": "#FFFFFF",
     "keys": [
         {"key": "a", "color": "#FF5D73"},
         {"key": "s", "color": "#FF9F45"},
@@ -184,6 +186,23 @@ class Config:
 
         if not self.keys:
             raise ConfigError("配置中没有可识别的按键")
+
+        drag_name = data.get("drag_key", "F2")
+        if drag_name is None or (isinstance(drag_name, str) and not drag_name.strip()):
+            self.drag_name = None
+            self.drag_vk = None
+        else:
+            self.drag_name = str(drag_name).strip()
+            self.drag_vk = key_to_vk(self.drag_name)
+            if self.drag_vk is None:
+                raise ConfigError(f"drag_key {self.drag_name!r} 无法识别（参考 README 按键名称对照）")
+            if self.drag_vk in {kd.vk for kd in self.keys}:
+                raise ConfigError(f"drag_key ({self.drag_name}) 不能与 keys 中的监听按键重复")
+
+        outline = data.get("drag_outline_color", "#FFFFFF")
+        if not isinstance(outline, str) or (outline.startswith("#") and not _HEX_COLOR.match(outline)):
+            raise ConfigError('drag_outline_color 应为颜色字符串，例如 "#FFFFFF"')
+        self.drag_outline_color = outline
 
         # 窗口尺寸完全由按键数量与特效区高度决定
         n = len(self.keys)
