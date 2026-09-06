@@ -355,17 +355,19 @@ class PianoOverlay(QWidget):
         p.drawPath(path)
 
     def _paint_head_glow(self, p, st, cx, head_y):
-        r = self.cfg.key_width * 0.95
+        # 长条顶部的柔和光晕（叠加模式，强度刻意调低避免刺眼）
+        r = self.cfg.key_width * 0.75
         p.save()
         p.setCompositionMode(QPainter.CompositionMode_Plus)
         rg = QRadialGradient(cx, head_y, r)
-        core = QColor(255, 255, 255, 200)
+        core = QColor(st.color).lighter(140)
+        core.setAlpha(85)
         mid = QColor(st.color)
-        mid.setAlpha(150)
+        mid.setAlpha(40)
         edge = QColor(st.color)
         edge.setAlpha(0)
         rg.setColorAt(0.0, core)
-        rg.setColorAt(0.35, mid)
+        rg.setColorAt(0.4, mid)
         rg.setColorAt(1.0, edge)
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(rg))

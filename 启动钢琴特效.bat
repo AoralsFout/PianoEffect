@@ -1,3 +1,4 @@
 @echo off
-rem 双击启动钢琴特效（无控制台窗口，退出请用托盘图标右键 -> 退出）
+rem Start PianoEffect without a console window.
+rem To exit: right-click the tray icon and choose Exit.
 start "" pyw -3 "%~dp0main.py"
