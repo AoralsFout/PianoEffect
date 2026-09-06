@@ -10,7 +10,6 @@
   "key_hint_height": 16,
   "show_key_hints": true,
   "show_key_labels": true,
-  "release_fade_ms": 240,
   "flash": {
     "enabled": true,
     "radius": 44,

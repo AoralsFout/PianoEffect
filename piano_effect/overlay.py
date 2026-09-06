@@ -2,7 +2,7 @@
 
 - 按下按键: 从底部升起一条向上滚动的对应颜色长条，头部带光晕
 - 按住期间: 长条持续向上流动，按键上方有呼吸闪光、扩散圆环与上升火花
-- 松开按键: 长条轻微上浮并淡出，特效结束
+- 松开按键: 长条脱离底部，整体继续向上飞出窗口，完全离开窗口后销毁
 - 通过 WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE 实现鼠标穿透
 """
 
@@ -112,6 +112,7 @@ class PianoOverlay(QWidget):
 
         self._sparks = []
         self._spawn_acc = 0.0
+        self._flying = []  # 松开后脱离底部、正在向上飞出窗口的长条
         self._label_font = QFont("Segoe UI", 8)
         self._label_font.setBold(True)
         self._last_t = time.perf_counter()
@@ -170,8 +171,14 @@ class PianoOverlay(QWidget):
             return
         st = self._states[i]
         if st.held:
+            now = time.perf_counter()
             st.held = False
-            st.release_t = time.perf_counter()
+            st.release_t = now
+            hold_t = now - st.press_t
+            head0 = self._bottom - min(hold_t * self.cfg.bar_speed, self._bottom - 6.0)
+            self._flying.append(
+                {"slot": st.index, "head0": head0, "release_t": now, "hold_t": hold_t}
+            )
 
     # ---- 动画循环 ----
 
@@ -188,19 +195,25 @@ class PianoOverlay(QWidget):
         dt = min(now - self._last_t, 0.05)
         self._last_t = now
         self._spawn_sparks(dt)
+        self._advance_flying(now)
         self._advance_sparks(dt)
         active = self._is_active(now)
         if active or self._was_active:
             self.update()
         self._was_active = active
 
+    def _advance_flying(self, now):
+        """飞出窗口(顶部)的长条在此销毁。"""
+        if not self._flying:
+            return
+        limit = self._bottom / self.cfg.bar_speed + 0.05
+        self._flying = [b for b in self._flying if now - b["release_t"] < limit]
+
     def _is_active(self, now):
-        fade = max(self.cfg.release_fade_ms, 1) / 1000.0
-        margin = max(fade, 0.12) + 0.05
-        for st in self._states:
-            if st.held:
-                return True
-            if st.release_t is not None and now - st.release_t < margin:
+        if self._flying or any(st.held for st in self._states):
+            return True
+        for st in self._states:  # 松开瞬间的闪光余晖
+            if st.release_t is not None and now - st.release_t < 0.15:
                 return True
         return bool(self._sparks)
 
@@ -267,47 +280,45 @@ class PianoOverlay(QWidget):
     def _paint_key(self, p, st, now):
         cfg = self.cfg
         x0 = self._slot_x(st.index)
-
-        if st.held:
-            t = now - st.press_t
-            alpha, rising = 1.0, 0.0
-        elif st.release_t is not None:
-            t = st.release_t - st.press_t
-            tr = now - st.release_t
-            fade = max(cfg.release_fade_ms, 1) / 1000.0
-            if tr >= fade:
-                if cfg.show_key_hints and cfg.key_hint_height >= 4:
-                    self._paint_hint(p, st, x0, False, 1.0)
-                return
-            alpha = 1.0 - tr / fade
-            rising = -16.0 * (tr / fade)  # 松开后轻微上浮再消失
-        else:
-            if cfg.show_key_hints and cfg.key_hint_height >= 4:
-                self._paint_hint(p, st, x0, False, 1.0)
-            return
-
-        p.save()
-        p.setOpacity(alpha)
-
-        head_y = self._bottom - min(t * cfg.bar_speed, self._bottom - 6.0) + rising
-        bottom_y = self._bottom + rising
         kw = cfg.key_width
         bw = kw * cfg.bar_width_ratio
         bx = x0 + (kw - bw) / 2.0
-        bar = QRectF(bx, head_y, bw, bottom_y - head_y)
-        if bar.height() > 0.5:
-            self._paint_bar(p, st, bar, t)
-            self._paint_head_glow(p, st, self._slot_center_x(st.index), head_y)
+        cx = self._slot_center_x(st.index)
+
+        # 松开后脱离底部的长条：整体继续向上飞，直到完全离开窗口
+        for b in self._flying:
+            if b["slot"] != st.index:
+                continue
+            off = (now - b["release_t"]) * cfg.bar_speed
+            bottom_y = self._bottom - off
+            head_y = b["head0"] - off
+            if bottom_y <= 0.5:
+                continue
+            bar = QRectF(bx, head_y, bw, bottom_y - head_y)
+            if bar.height() > 0.5:
+                self._paint_bar(p, st, bar, b["hold_t"] + (now - b["release_t"]))
+                self._paint_head_glow(p, st, cx, head_y)
+
+        # 按住中：长条从底部持续向上生长，内部条纹向上滚动
+        if st.held:
+            t = now - st.press_t
+            head_y = self._bottom - min(t * cfg.bar_speed, self._bottom - 6.0)
+            bar = QRectF(bx, head_y, bw, self._bottom - head_y)
+            if bar.height() > 0.5:
+                self._paint_bar(p, st, bar, t)
+                self._paint_head_glow(p, st, cx, head_y)
 
         if cfg.flash.enabled:
             if st.held:
-                self._paint_flash(p, st, t, alpha)
-            elif tr < 0.12:
-                self._paint_flash(p, st, t, alpha * (1.0 - tr / 0.12))
+                self._paint_flash(p, st, now - st.press_t, 1.0)
+            elif st.release_t is not None and now - st.release_t < 0.12:
+                self._paint_flash(
+                    p, st, st.release_t - st.press_t,
+                    1.0 - (now - st.release_t) / 0.12,
+                )
 
         if cfg.show_key_hints and cfg.key_hint_height >= 4:
-            self._paint_hint(p, st, x0, st.held, alpha)
-        p.restore()
+            self._paint_hint(p, st, x0, st.held, 1.0)
 
     def _paint_bar(self, p, st, bar, t):
         cfg = self.cfg

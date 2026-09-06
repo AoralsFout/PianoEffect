@@ -11,7 +11,7 @@
 - **窗口尺寸由配置决定**：宽度 = 按键数 × `key_width` + (按键数+1) × `key_gap`，高度 = `effect_area_height`
 - 按下 → 长条从底部向上滚动生长，条内有向上流动的亮条纹，顶部带光晕
 - 按住 → 按键上方持续闪光（呼吸光晕 + 扩散圆环 + 上升火花粒子）
-- 松开 → 长条轻微上浮并淡出，特效结束
+- 松开 → 长条脱离底部，整体继续向上飞出窗口，**完全离开窗口后才销毁**（快速连按的长条互不影响）
 - 托盘图标右键「退出」，或在控制台按 `Ctrl+C`
 
 ## 环境要求
@@ -47,7 +47,7 @@ python scripts/demo_press.py --keys a s d f --hold 1.5 --gap 0.4
 | `effect_area_height` | int | 380 | 特效区高度（像素），即窗口高度 |
 | `key_width` | int | 52 | 每个按键槽位宽度（像素），决定窗口总宽 |
 | `key_gap` | int | 8 | 槽位间距（像素） |
-| `bar_speed` | float | 320 | 长条上升/流动速度（像素/秒） |
+| `bar_speed` | float | 320 | 长条上升/流动/飞出速度（像素/秒），同时决定松开后在屏时长 |
 | `bar_width_ratio` | float | 0.7 | 长条宽度占槽位宽度的比例（0.2~1） |
 | `corner_radius` | float | 10 | 长条圆角半径 |
 | `stripe_height` | float | 20 | 向上滚动条纹的高度 |
@@ -55,7 +55,6 @@ python scripts/demo_press.py --keys a s d f --hold 1.5 --gap 0.4
 | `key_hint_height` | int | 16 | 底部按键提示条高度 |
 | `show_key_hints` | bool | true | 是否显示底部按键提示条 |
 | `show_key_labels` | bool | true | 提示条上是否显示键名 |
-| `release_fade_ms` | int | 240 | 松开后长条淡出时长（毫秒） |
 | `flash.enabled` | bool | true | 按键上方的闪光特效开关 |
 | `flash.radius` | float | 44 | 闪光半径（像素） |
 | `flash.pulse_speed` | float | 2.0 | 闪光呼吸频率（次/秒） |

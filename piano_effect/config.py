@@ -18,7 +18,6 @@ DEFAULT_CONFIG = {
     "key_hint_height": 16,
     "show_key_hints": True,
     "show_key_labels": True,
-    "release_fade_ms": 240,
     "flash": {
         "enabled": True,
         "radius": 44,
@@ -113,7 +112,6 @@ class Config:
         self.key_hint_height = int(num("key_hint_height", 16, 0, 80))
         self.show_key_hints = bool_("show_key_hints", True)
         self.show_key_labels = bool_("show_key_labels", True)
-        self.release_fade_ms = int(num("release_fade_ms", 240, 0, 2000))
 
         flash = data.get("flash", {})
         if flash is None:
