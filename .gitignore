@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# 打包产物
+build/
+dist/
+*.spec
+
+# IDE
+.idea/
+.vscode/
+
+# 运行产物
+*.log
+*.pid
+
+# 系统
+.DS_Store
+Thumbs.db

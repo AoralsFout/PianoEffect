@@ -1,0 +1,32 @@
+{
+  "effect_area_height": 380,
+  "key_width": 52,
+  "key_gap": 8,
+  "bar_speed": 320,
+  "bar_width_ratio": 0.7,
+  "corner_radius": 10,
+  "stripe_height": 20,
+  "background_opacity": 0.12,
+  "key_hint_height": 16,
+  "show_key_hints": true,
+  "show_key_labels": true,
+  "release_fade_ms": 240,
+  "flash": {
+    "enabled": true,
+    "radius": 44,
+    "pulse_speed": 2.0,
+    "sparks": true,
+    "spark_rate": 36
+  },
+  "position": "bottom_center",
+  "monitor": 0,
+  "keys": [
+    { "key": "a", "color": "#FF5D73" },
+    { "key": "s", "color": "#FF9F45" },
+    { "key": "d", "color": "#FFD93D" },
+    { "key": "f", "color": "#6BCB77" },
+    { "key": "g", "color": "#4D96FF" },
+    { "key": "h", "color": "#9B5DE5" },
+    { "key": "j", "color": "#F15BB5" }
+  ]
+}
