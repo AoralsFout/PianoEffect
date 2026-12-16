@@ -1,10 +1,10 @@
 {
-  "effect_area_height": 380,
-  "key_width": 52,
-  "key_gap": 8,
+  "effect_area_height": 1080,
+  "key_width": 20,
+  "key_gap": 2,
   "bar_speed": 160,
-  "bar_width_ratio": 0.7,
-  "corner_radius": 10,
+  "bar_width_ratio": 0.5,
+  "corner_radius": 0,
   "stripe_height": 20,
   "background_opacity": 0,
   "key_hint_height": 24,
@@ -17,15 +17,17 @@
     "sparks": true,
     "spark_rate": 36
   },
-  "position": "bottom_center",
+  "position": {"x": 0, "y": 0},
   "monitor": 0,
+  "drag_key": "lalt",
   "keys": [
-    { "key": "a", "color": "#FF5D73" },
-    { "key": "s", "color": "#FF9F45" },
-    { "key": "d", "color": "#FFD93D" },
-    { "key": "f", "color": "#6BCB77" },
-    { "key": "g", "color": "#4D96FF" },
-    { "key": "h", "color": "#9B5DE5" },
-    { "key": "j", "color": "#F15BB5" }
+    { "key": "lshift", "color": "#FF5D73" },
+    { "key": "a", "color": "#FF9F45" },
+    { "key": "s", "color": "#FFD93D" },
+    { "key": "d", "color": "#6BCB77" },
+    { "key": "k", "color": "#4D96FF" },
+    { "key": "l", "color": "#9B5DE5" },
+    { "key": ";", "color": "#F15BB5" },
+    { "key": "rshift", "color": "#FF5D73" }
   ]
 }

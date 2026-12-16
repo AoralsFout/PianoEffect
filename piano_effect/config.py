@@ -104,7 +104,7 @@ class Config:
 
         self.source_path = source_path
         self.effect_area_height = int(num("effect_area_height", 380, 80, 4000))
-        self.key_width = int(num("key_width", 52, 20, 300))
+        self.key_width = int(num("key_width", 52, 10, 300))
         self.key_gap = int(num("key_gap", 8, 0, 120))
         self.bar_speed = num("bar_speed", 320.0, 10, 3000)
         self.bar_width_ratio = num("bar_width_ratio", 0.7, 0.2, 1.0)

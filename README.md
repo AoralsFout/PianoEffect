@@ -23,13 +23,14 @@
 
 ## 安装与运行
 
-```bash
-pip install -r requirements.txt     # 只依赖 PySide6
-python main.py                      # 使用同目录下的 config.json
-python main.py -c 其他配置.json      # 指定配置文件
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py                  # 使用同目录下的 config.json
+.\.venv\Scripts\python.exe main.py -c 其他配置.json  # 指定配置文件
 ```
 
-也可以直接**双击 `启动钢琴特效.bat`**（无控制台窗口启动，退出用托盘图标右键 → 退出）。
+安装依赖后，也可以直接**双击 `启动钢琴特效.bat`**。脚本优先使用项目目录下的 `.venv`，其次尝试 `py -3` 和 `python`。启动后可通过托盘图标右键 → 退出。若启动失败，可查看同目录下的 `piano_effect_run.log`。
 
 修改 `config.json` 保存后**自动热重载**（约 0.3 秒内生效，无需重启）；拖动移动的位置不会写回配置，如需固定可把坐标填入 `position`。
 
@@ -47,7 +48,7 @@ python scripts/demo_press.py --keys a s d f --hold 1.5 --gap 0.4
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `effect_area_height` | int | 380 | 特效区高度（像素），即窗口高度 |
-| `key_width` | int | 52 | 每个按键槽位宽度（像素），决定窗口总宽 |
+| `key_width` | int | 52 | 每个按键槽位宽度（10–300 像素），决定窗口总宽 |
 | `key_gap` | int | 8 | 槽位间距（像素） |
 | `bar_speed` | float | 320 | 长条上升/流动/飞出速度（像素/秒），同时决定松开后在屏时长 |
 | `bar_width_ratio` | float | 0.7 | 长条宽度占槽位宽度的比例（0.2~1） |
